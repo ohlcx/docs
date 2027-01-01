@@ -47,3 +47,37 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # One message when the jobs above end. Skipped while the repository has no webhook secret.
+  notify:
+    name: Slack notification
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    needs: [build, deploy]
+    if: always()
+    permissions: {}
+    env:
+      SLACK_ALERT_WEBHOOK: ${{ secrets.SLACK_ALERT_WEBHOOK }}
+      RESULT: ${{ contains(needs.*.result, 'failure') && 'failed' || contains(needs.*.result, 'cancelled') && 'cancelled' || 'passed' }}
+    steps:
+      - name: Slack - send the result
+        if: env.SLACK_ALERT_WEBHOOK != ''
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          webhook: ${{ env.SLACK_ALERT_WEBHOOK }}
+          webhook-type: incoming-webhook
+          retries: RAPID
+          errors: true
+          payload: |
+            {
+              "text": "${{ env.RESULT == 'passed' && '✅' || env.RESULT == 'failed' && '❌' || '⚪' }} *${{ github.workflow }} ${{ env.RESULT }}* — `${{ github.repository }}`",
+              "attachments": [{
+                "color": "${{ env.RESULT == 'passed' && 'good' || env.RESULT == 'failed' && 'danger' || '#9aa0a6' }}",
+                "fields": [
+                  { "title": "Repository", "value": "${{ github.repository }}", "short": true },
+                  { "title": "Branch", "value": ${{ toJSON(github.head_ref || github.ref_name) }}, "short": true },
+                  { "title": "Triggered by", "value": "${{ github.actor }}", "short": true },
+                  { "title": "Run", "value": "<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View logs>", "short": true }
+                ]
+              }]
+            }
